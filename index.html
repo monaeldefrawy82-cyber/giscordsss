@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>منصة خرائط المباني الذكية | GIS Satellite Mapper</title>
+
+    <!-- خط القاهرة العربي -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { cairo: ['Cairo', 'sans-serif'] },
+                    colors: {
+                        navy: {
+                            950: '#0a1628',
+                            900: '#0f213d',
+                            800: '#163056',
+                            700: '#1e4070',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- FontAwesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+
+    <!-- Leaflet CSS مع بديل unpkg -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+          onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';">
+
+    <style>
+        * {
+            font-family: 'Cairo', sans-serif;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            background: #f1f5f9;
+            color: #0f172a;
+        }
+
+        /* ارتفاع صريح ومضمون للخريطة */
+        #map-wrapper {
+            position: relative;
+            width: 100%;
+            height: 520px;
+            min-height: 450px;
+            background: #0f213d;
+        }
+
+        #map {
+            width: 100%;
+            height: 520px;
+            min-height: 450px;
+            z-index: 1;
+            background: #163056;
+        }
+
+        /* مؤشر وضع الالتقاط من الخريطة */
+        #map.pick-mode,
+        #map.pick-mode .leaflet-interactive {
+            cursor: crosshair !important;
+        }
+
+        /* دبابيس الخريطة المخصصة */
+        .custom-gis-marker {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+            pointer-events: auto;
+        }
+
+        .pin-label {
+            white-space: nowrap;
+            margin-bottom: 4px;
+            line-height: 1.25;
+            padding: 2px 8px;
+            border-radius: 6px;
+            background: rgba(15, 33, 61, 0.92);
+            color: #ffffff;
+            border: 1px solid rgba(255, 255, 255, 0.25);
+            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+
+        .custom-gis-marker.hover-only .pin-label {
+            opacity: 0;
+            transform: translateY(4px);
+            pointer-events: none;
+        }
+
+        .custom-gis-marker.hover-only:hover .pin-label {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* نوافذ التفاصيل (RTL) */
+        .leaflet-popup-content-wrapper {
+            border-radius: 14px;
+            padding: 0;
+            overflow: hidden;
+            direction: rtl;
+            text-align: right;
+            box-shadow: 0 18px 30px -5px rgba(15, 23, 42, 0.35);
+        }
+
+        .leaflet-popup-content {
+            margin: 0 !important;
+            width: 280px !important;
+        }
+
+        .leaflet-popup-close-button {
+            right: auto !important;
+            left: 8px !important;
+            top: 8px !important;
+            color: #fff !important;
+            background: rgba(0, 0, 0, 0.3) !important;
+            border-radius: 50%;
+            width: 22px !important;
+            height: 22px !important;
+            display: flex !important;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* تنسيق الجدول */
+        .gis-table th {
+            background: #0f213d;
+            color: #ffffff;
+            white-space: nowrap;
+            padding: 10px 12px;
+            font-size: 12px;
+            font-weight: 700;
+            border-bottom: 2px solid #1e4070;
+        }
+
+        .gis-table td {
+            padding: 8px 10px;
+            font-size: 12px;
+            border-bottom: 1px solid #e2e8f0;
+            vertical-align: middle;
+        }
+
+        .gis-table tbody tr:hover {
+            background: #f0f9ff;
+        }
+
+        .cell-input {
+            width: 100%;
+            min-width: 100px;
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            padding: 4px 6px;
+            outline: none;
+            transition: all 0.15s ease;
+        }
+
+        .cell-input:focus {
+            background: #ffffff;
+            border-color: #0284c7;
+            box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+        }
+
+        /* تنسيق الطباعة */
+        @media print {
+            body { background: #fff !important; }
+            .no-print { display: none !important; }
+            #map-wrapper, #map { height: 500px !important; min-height: 500px !important; }
+            .pin-label { opacity: 1 !important; }
+            .gis-table th {
+                background: #0f213d !important;
+                color: #fff !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- ==================== HEADER ==================== -->
+    <header class="bg-navy-900 text-white shadow-lg border-b border-navy-700 sticky top-0 z-40">
+        <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- الشعار والعنوان -->
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center shrink-0">
+                    <i class="fa-solid fa-satellite-dish text-sky-300 text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-extrabold leading-tight">
+                        منصة خرائط المباني الذكية
+                    </h1>
+                    <p class="text-[11px] text-slate-300">GIS Satellite Mapper — إضافة مباني، استخراج إحداثيات X / Y، وتصدير Excel عربي</p>
+                </div>
+            </div>
+
+            <!-- الأزرار الرئيسية -->
+            <div class="flex items-center gap-2 flex-wrap no-print">
+                <button type="button" onclick="openAddModal()"
+                        class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 active:scale-95 text-white text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-md transition">
+                    <i class="fa-solid fa-plus"></i>
+                    <span>+ إضافة مبنى جديد</span>
+                </button>
+
+                <button type="button" id="btn-pick-map" onclick="togglePickMode()"
+                        class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-navy-950 text-xs sm:text-sm font-extrabold flex items-center gap-1.5 shadow-md transition">
+                    <span>📍 اضغط على الخريطة لإضافة مبنى</span>
+                </button>
+
+                <button type="button" onclick="exportArabicCsv()"
+                        class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-xs font-bold flex items-center gap-1.5 shadow transition">
+                    <i class="fa-solid fa-file-excel"></i>
+                    <span>تصدير Excel (CSV عربي)</span>
+                </button>
+
+                <button type="button" onclick="printMap()"
+                        class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-print"></i>
+                    <span>طباعة الخريطة</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== MAIN CONTENT ==================== -->
+    <main class="max-w-[1600px] w-full mx-auto px-4 py-4 space-y-4 flex-1">
+
+        <!-- شريط مؤشرات الحالة (KPIs) + مبدّل طبقات الخريطة -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-navy-900">
+                    <i class="fa-solid fa-building"></i> الإجمالي: <strong id="kpi-total">0</strong>
+                </span>
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                    <span class="w-2.5 h-2.5 rounded-full bg-red-500"></span> عاجلة: <strong id="kpi-urgent">0</strong>
+                </span>
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-700">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> متوسطة: <strong id="kpi-medium">0</strong>
+                </span>
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-700">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> جيدة: <strong id="kpi-good">0</strong>
+                </span>
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-purple-50 border border-purple-200 text-xs font-bold text-purple-700">
+                    <span class="w-2.5 h-2.5 rounded-full bg-purple-600"></span> معاينة انشائية: <strong id="kpi-inspect">0</strong>
+                </span>
+            </div>
+
+            <!-- أزرار طبقات الخريطة -->
+            <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 no-print">
+                <button type="button" id="layer-esri" onclick="switchLayer('esri')"
+                        class="layer-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-navy-900 text-white transition">
+                    قمر صناعي (Esri)
+                </button>
+                <button type="button" id="layer-google" onclick="switchLayer('google')"
+                        class="layer-btn px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-200 transition">
+                    جوجل هجين عربي (Google Hybrid)
+                </button>
+                <button type="button" id="layer-osm" onclick="switchLayer('osm')"
+                        class="layer-btn px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-200 transition">
+                    خريطة شوارع (OSM)
+                </button>
+            </div>
+        </div>
+
+        <!-- بطاقة الخريطة التفاعلية -->
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <!-- شريط أدوات تنسيق الدبابيس -->
+            <div class="bg-slate-50 border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs no-print">
+                <div class="flex flex-wrap items-center gap-4">
+                    <label class="flex items-center gap-1.5 font-bold text-slate-700">
+                        <i class="fa-solid fa-location-dot text-navy-900"></i>
+                        <span>شكل الدبوس:</span>
+                        <select id="pin-shape" onchange="applyMapStyles()"
+                                class="bg-white border border-slate-300 rounded-lg px-2 py-1 font-bold text-navy-900 outline-none focus:border-sky-500">
+                            <option value="pin" selected>دبوس</option>
+                            <option value="circle">دائرة</option>
+                            <option value="square">مربع</option>
+                            <option value="diamond">معين</option>
+                        </select>
+                    </label>
+
+                    <label class="flex items-center gap-1.5 font-bold text-slate-700">
+                        <span>حجم الدبوس:</span>
+                        <input type="range" id="pin-size" min="20" max="48" value="32" oninput="applyMapStyles()" class="w-20 accent-navy-900 cursor-pointer">
+                        <span id="pin-size-val" class="font-extrabold text-navy-900 w-7">32</span>
+                    </label>
+
+                    <label class="flex items-center gap-1.5 font-bold text-slate-700">
+                        <i class="fa-solid fa-font text-sky-600"></i>
+                        <span>حجم الخط:</span>
+                        <input type="range" id="label-size" min="10" max="24" value="12" oninput="applyMapStyles()" class="w-20 accent-sky-600 cursor-pointer">
+                        <span id="label-size-val" class="font-extrabold text-sky-700 w-6">12</span>
+                    </label>
+
+                    <label class="flex items-center gap-1.5 font-bold text-slate-700">
+                        <span>عرض الاسم:</span>
+                        <select id="label-vis" onchange="applyMapStyles()"
+                                class="bg-white border border-slate-300 rounded-lg px-2 py-1 font-bold text-navy-900 outline-none focus:border-sky-500">
+                            <option value="always" selected>ظاهر دائماً</option>
+                            <option value="hover">عند التمرير</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="fitAllMarkers()"
+                            class="px-3 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-navy-900 font-bold transition">
+                        <i class="fa-solid fa-expand ml-1"></i> عرض كل المباني
+                    </button>
+                    <button type="button" onclick="if(map){map.invalidateSize(); showToast('تم تحديث حجم الخريطة','info');}"
+                            class="px-3 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-navy-900 font-bold transition">
+                        <i class="fa-solid fa-rotate ml-1"></i> تحديث الخريطة
+                    </button>
+                </div>
+            </div>
+
+            <!-- حاوية الخريطة -->
+            <div id="map-wrapper">
+                <div id="map"></div>
+
+                <!-- الشريط الأصفر العائم لوضع التقاط الموقع -->
+                <div id="pick-banner" class="hidden no-print absolute top-4 left-1/2 -translate-x-1/2 z-[500] bg-amber-300 text-navy-950 border-2 border-navy-900 rounded-2xl px-5 py-2.5 shadow-2xl flex items-center gap-3 max-w-[92%]">
+                    <span class="w-3 h-3 rounded-full bg-red-600 animate-ping shrink-0"></span>
+                    <span class="text-xs sm:text-sm font-extrabold">
+                        وضع التقاط الموقع مفعّل — اضغط في أي مكان فوق المبنى على الخريطة لالتقاط إحداثياته فوراً
+                    </span>
+                    <button type="button" onclick="disablePickMode()"
+                            class="px-3 py-1 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold shrink-0">
+                        إلغاء
+                    </button>
+                </div>
+
+                <!-- رسالة في حالة تعذر تحميل Leaflet -->
+                <div id="map-error" class="hidden absolute inset-0 z-[600] bg-navy-900/95 text-white flex flex-col items-center justify-center p-6 text-center gap-3">
+                    <i class="fa-solid fa-triangle-exclamation text-amber-400 text-4xl"></i>
+                    <h3 class="text-base font-extrabold">تعذر تحميل مكتبة الخرائط (Leaflet)</h3>
+                    <p class="text-xs text-slate-300 max-w-md">يرجى التأكد من الاتصال بالإنترنت وإعادة تحميل الصفحة. يمكنك الاستمرار في إضافة المباني واستخراج الإحداثيات وتصدير ملف Excel بشكل طبيعي.</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- بطاقة الجدول التفاعلي -->
+        <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="bg-slate-50 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 no-print">
+                <div class="flex items-center gap-2">
+                    <i class="fa-solid fa-table text-navy-900 text-base"></i>
+                    <h2 class="text-sm font-extrabold text-navy-900">جدول المباني والإحداثيات (قابل للتعديل المباشر)</h2>
+                </div>
+
+                <div class="flex items-center gap-2 flex-wrap">
+                    <button type="button" onclick="openAddModal()"
+                            class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1 transition">
+                        <i class="fa-solid fa-plus"></i> إضافة مبنى
+                    </button>
+                    <button type="button" onclick="openPasteModal()"
+                            class="px-3 py-1.5 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold flex items-center gap-1 transition">
+                        <i class="fa-solid fa-paste text-sky-300"></i> لصق من Excel
+                    </button>
+                    <button type="button" onclick="document.getElementById('csv-input').click()"
+                            class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-navy-900 text-xs font-bold flex items-center gap-1 transition">
+                        <i class="fa-solid fa-file-csv text-emerald-600"></i> رفع CSV
+                    </button>
+                    <input type="file" id="csv-input" accept=".csv,.txt" class="hidden" onchange="handleCsvFile(event)">
+                    <button type="button" onclick="addCustomColumn()"
+                            class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-navy-900 text-xs font-bold flex items-center gap-1 transition">
+                        <i class="fa-solid fa-columns text-purple-600"></i> إضافة عمود خاصية
+                    </button>
+                    <button type="button" onclick="resetDemoData()"
+                            class="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold transition" title="إعادة تحميل بيانات القاهرة التجريبية">
+                        <i class="fa-solid fa-rotate-left"></i> بيانات تجريبية
+                    </button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="gis-table w-full text-right border-collapse">
+                    <thead id="table-head"></thead>
+                    <tbody id="table-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- ==================== MODAL: إضافة مبنى جديد ==================== -->
+    <div id="add-modal" class="hidden fixed inset-0 z-[1000] bg-navy-950/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 no-print">
+        <div class="bg-white rounded-2xl w-full max-w-xl max-h-[94vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200">
+            <!-- رأس النافذة -->
+            <div class="bg-navy-900 text-white px-5 py-3.5 flex items-center justify-between shrink-0">
+                <h2 class="text-sm sm:text-base font-extrabold flex items-center gap-2">
+                    <i class="fa-solid fa-map-pin text-sky-300"></i>
+                    إضافة مبنى جديد للخريطة والجدول
+                </h2>
+                <button type="button" onclick="closeAddModal()" class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-white">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- محتوى النافذة -->
+            <div class="p-5 space-y-4 overflow-y-auto">
+                <!-- رسالة خطأ صريحة -->
+                <div id="modal-error" class="hidden bg-red-50 border border-red-300 text-red-800 rounded-xl px-3.5 py-2.5 text-xs font-bold flex items-start gap-2">
+                    <i class="fa-solid fa-circle-exclamation text-red-600 mt-0.5"></i>
+                    <span id="modal-error-text"></span>
+                </div>
+
+                <!-- اسم المبنى + الحالة الفنية -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-extrabold text-navy-900 mb-1">اسم المبنى <span class="text-red-500">*</span></label>
+                        <input type="text" id="m-name" placeholder="مثال: مبنى هندسة الري - القناطر الخيرية"
+                               class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold outline-none focus:border-sky-500 focus:bg-white">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-extrabold text-navy-900 mb-1">الحالة الفنية</label>
+                        <select id="m-status" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2.5 text-xs font-bold outline-none focus:border-sky-500 focus:bg-white cursor-pointer">
+                            <option value="جيدة">جيدة</option>
+                            <option value="متوسطة">متوسطة</option>
+                            <option value="عاجلة">عاجلة</option>
+                            <option value="معاينة انشائية">معاينة انشائية</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- رابط جوجل ماب أو الإحداثيات -->
+                <div class="bg-sky-50 border border-sky-200 rounded-xl p-3.5 space-y-2.5">
+                    <label class="block text-xs font-extrabold text-sky-900">
+                        <i class="fa-solid fa-link ml-1"></i> رابط جوجل ماب أو الإحداثيات مباشرة
+                    </label>
+                    <div class="flex flex-col sm:flex-row gap-2">
+                        <input type="text" id="m-url" dir="ltr"
+                               placeholder="مثال: https://www.google.com/maps/@30.1835,31.1328,17z أو 30.1835, 31.1328"
+                               oninput="handleModalUrlInput(false)"
+                               class="flex-1 bg-white border border-sky-300 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-navy-900">
+                        <button type="button" onclick="handleModalUrlInput(true)"
+                                class="px-4 py-2 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold whitespace-nowrap transition shadow-sm">
+                            <i class="fa-solid fa-wand-magic-sparkles text-sky-300 ml-1"></i> استخراج الإحداثيات
+                        </button>
+                    </div>
+
+                    <!-- شارة حالة الاستخراج -->
+                    <div id="m-extract-badge" class="hidden text-xs font-bold rounded-xl px-3 py-2 leading-relaxed"></div>
+
+                    <!-- زر سريع للالتقاط من الخريطة -->
+                    <button type="button" onclick="startPickFromModal()"
+                            class="w-full py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-400 text-navy-950 text-xs font-extrabold flex items-center justify-center gap-2 transition">
+                        <span>📍 أو اضغط هنا لاختيار الموقع مباشرة من الخريطة</span>
+                    </button>
+                </div>
+
+                <!-- حقلا Y و X -->
+                <div class="grid grid-cols-2 gap-3" dir="ltr">
+                    <div>
+                        <label class="block text-[11px] font-extrabold text-slate-700 mb-1 text-right">Y (Latitude - خط العرض) <span class="text-red-500">*</span></label>
+                        <input type="text" id="m-lat" inputmode="decimal" placeholder="30.184600"
+                               class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold outline-none focus:border-sky-500 focus:bg-white">
+                    </div>
+                    <div>
+                        <label class="block text-[11px] font-extrabold text-slate-700 mb-1 text-right">X (Longitude - خط الطول) <span class="text-red-500">*</span></label>
+                        <input type="text" id="m-lng" inputmode="decimal" placeholder="31.132900"
+                               class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold outline-none focus:border-sky-500 focus:bg-white">
+                    </div>
+                </div>
+
+                <!-- الخصائص الإضافية (المحافظة، ملاحظات، وأي أعمدة مخصصة) -->
+                <div id="m-extra-fields" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1"></div>
+            </div>
+
+            <!-- أزرار الحفظ -->
+            <div class="bg-slate-50 border-t border-slate-200 px-5 py-3 flex items-center justify-between gap-2 shrink-0">
+                <button type="button" onclick="closeAddModal()"
+                        class="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold">
+                    إلغاء
+                </button>
+                <button type="button" onclick="submitAddBuilding()"
+                        class="flex-1 sm:flex-none px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md transition">
+                    <i class="fa-solid fa-check-circle"></i>
+                    <span>إضافة المبنى للخريطة والجدول</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL: لصق من Excel ==================== -->
+    <div id="paste-modal" class="hidden fixed inset-0 z-[1000] bg-navy-950/70 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden border border-slate-200">
+            <div class="bg-navy-900 text-white px-5 py-3 flex items-center justify-between">
+                <h2 class="text-sm font-extrabold flex items-center gap-2">
+                    <i class="fa-solid fa-paste text-sky-300"></i> لصق صفوف مباشرة من Excel
+                </h2>
+                <button type="button" onclick="closePasteModal()" class="text-slate-300 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-4 space-y-3">
+                <p class="text-xs text-slate-600 bg-sky-50 border border-sky-200 rounded-xl p-2.5">
+                    انسخ الصفوف من <strong>Excel</strong> (Ctrl+C) والصقها هنا (Ctrl+V). يدعم استخراج <strong>X و Y</strong> تلقائياً وتحويل الأرقام العربية.
+                </p>
+                <textarea id="paste-text" rows="7" placeholder="اسم المبنى&#9;رابط جوجل ماب&#9;الحالة الفنية&#9;المحافظة&#10;مبنى تجريبي&#9;30.1835, 31.1328&#9;عاجلة&#9;القليوبية"
+                          class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs font-mono outline-none focus:border-navy-900"></textarea>
+                <div class="flex items-center justify-end gap-2">
+                    <button type="button" onclick="closePasteModal()" class="px-4 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">إلغاء</button>
+                    <button type="button" onclick="applyPastedRows()" class="px-4 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-bold">استيراد للخريطة والجدول</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== TOAST CONTAINER ==================== -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-[2000] flex flex-col gap-2 pointer-events-none no-print"></div>
+
+    <!-- ==================== LOAD LEAFLET WITH FALLBACK ==================== -->
+    <script>
+        function loadScriptWithFallback(urls, onSuccess, onError) {
+            let idx = 0;
+            function attempt() {
+                if (idx >= urls.length) { onError(); return; }
+                const s = document.createElement('script');
+                s.src = urls[idx++];
+                s.async = true;
+                s.onload = onSuccess;
+                s.onerror = attempt;
+                document.head.appendChild(s);
+            }
+            attempt();
+        }
+
+        loadScriptWithFallback(
+            [
+                'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
+                'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+            ],
+            () => bootApp(true),
+            () => bootApp(false)
+        );
+    </script>
+
+    <!-- ==================== APP LOGIC (PURE JS) ==================== -->
+    <script>
+        const STORAGE_KEY = 'gis_smart_buildings_v3';
+
+        const STATUS_LIST = ['عاجلة', 'متوسطة', 'جيدة', 'معاينة انشائية'];
+        const STATUS_META = {
+            'عاجلة':          { color: '#ef4444', bg: 'bg-red-100',     text: 'text-red-800',     border: 'border-red-300' },
+            'متوسطة':         { color: '#f59e0b', bg: 'bg-amber-100',   text: 'text-amber-800',   border: 'border-amber-300' },
+            'جيدة':           { color: '#10b981', bg: 'bg-emerald-100', text: 'text-emerald-800', border: 'border-emerald-300' },
+            'معاينة انشائية': { color: '#9333ea', bg: 'bg-purple-100',  text: 'text-purple-800',  border: 'border-purple-300' }
+        };
+
+        const DEFAULT_DEMO_BUILDINGS = [
+            {
+                id: 'demo-1',
+                name: 'متحف الري بالقناطر الخيرية',
+                lat: 30.184600,
+                lng: 31.132900,
+                status: 'معاينة انشائية',
+                url: 'https://www.google.com/maps?q=30.184600,31.132900',
+                props: { 'المحافظة/الموقع': 'القليوبية', 'ملاحظات': 'فحص إنشائي للواجهات والأسقف' }
+            },
+            {
+                id: 'demo-2',
+                name: 'مقر وزارة الموارد المائية والري بالعاصمة الإدارية',
+                lat: 30.008500,
+                lng: 31.737500,
+                status: 'جيدة',
+                url: 'https://www.google.com/maps?q=30.008500,31.737500',
+                props: { 'المحافظة/الموقع': 'القاهرة الجديدة', 'ملاحظات': 'مبنى حديث بحالة ممتازة' }
+            },
+            {
+                id: 'demo-3',
+                name: 'مبنى وزارة الري - إمبابة',
+                lat: 30.072500,
+                lng: 31.213600,
+                status: 'عاجلة',
+                url: 'https://www.google.com/maps?q=30.072500,31.213600',
+                props: { 'المحافظة/الموقع': 'الجيزة', 'ملاحظات': 'أولوية صيانة عاجلة' }
+            },
+            {
+                id: 'demo-4',
+                name: 'مبنى وسط البلد - ميدان التحرير',
+                lat: 30.044420,
+                lng: 31.235712,
+                status: 'متوسطة',
+                url: 'https://www.google.com/maps?q=30.044420,31.235712',
+                props: { 'المحافظة/الموقع': 'القاهرة', 'ملاحظات': 'صيانة دورية للمرافق' }
+            }
+        ];
+
+        let map = null;
+        let layers = {};
+        let markersLayer = null;
+        let markerMap = {};
+        let isPickMode = false;
+
+        let extraCols = ['المحافظة/الموقع', 'ملاحظات'];
+        let buildings = [];
+
+        const styleCfg = {
+            pinShape: 'pin',
+            pinSize: 32,
+            labelSize: 12,
+            labelVis: 'always'
+        };
+
+        // ==================== INITIALIZATION ====================
+        function bootApp(leafletOk) {
+            loadFromStorage();
+            if (leafletOk) {
+                initMap();
+            } else {
+                document.getElementById('map-error').classList.remove('hidden');
+            }
+            renderAll();
+            if (map) {
+                setTimeout(() => {
+                    map.invalidateSize();
+                    fitAllMarkers();
+                }, 300);
+            }
+        }
+
+        function loadFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed.buildings) && parsed.buildings.length > 0) {
+                        buildings = parsed.buildings;
+                        extraCols = Array.isArray(parsed.extraCols) && parsed.extraCols.length > 0
+                            ? parsed.extraCols
+                            : ['المحافظة/الموقع', 'ملاحظات'];
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.warn('localStorage load failed:', e);
+            }
+            buildings = JSON.parse(JSON.stringify(DEFAULT_DEMO_BUILDINGS));
+            extraCols = ['المحافظة/الموقع', 'ملاحظات'];
+        }
+
+        function saveToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({ buildings, extraCols }));
+            } catch (e) {
+                console.warn('localStorage save failed:', e);
+            }
+        }
+
+        function resetDemoData() {
+            buildings = JSON.parse(JSON.stringify(DEFAULT_DEMO_BUILDINGS));
+            extraCols = ['المحافظة/الموقع', 'ملاحظات'];
+            saveToStorage();
+            renderAll();
+            fitAllMarkers();
+            showToast('تمت إعادة تحميل بيانات القاهرة التجريبية', 'info');
+        }
+
+        // ==================== MAP ====================
+        function initMap() {
+            map = L.map('map', { center: [30.08, 31.30], zoom: 11 });
+
+            // Esri World Imagery (الطبقة الافتراضية)
+            const esriImg = L.tileLayer(
+                'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                { attribution: '&copy; Esri', maxZoom: 19 }
+            );
+            const esriLabels = L.tileLayer(
+                'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+                { maxZoom: 19, opacity: 0.9 }
+            );
+            layers.esri = L.layerGroup([esriImg, esriLabels]);
+
+            // Google Hybrid عربي
+            layers.google = L.tileLayer(
+                'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&hl=ar',
+                { attribution: '&copy; Google', maxZoom: 21 }
+            );
+
+            // OpenStreetMap
+            layers.osm = L.tileLayer(
+                'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                { attribution: '&copy; OpenStreetMap', maxZoom: 19 }
+            );
+
+            layers.esri.addTo(map);
+            markersLayer = L.layerGroup().addTo(map);
+
+            // النقر على الخريطة في وضع التقاط الموقع
+            map.on('click', function (e) {
+                if (!isPickMode) return;
+                const lat = parseFloat(e.latlng.lat.toFixed(6));
+                const lng = parseFloat(e.latlng.lng.toFixed(6));
+                disablePickMode();
+                openAddModal(false);
+                document.getElementById('m-lat').value = lat;
+                document.getElementById('m-lng').value = lng;
+                document.getElementById('m-url').value = `https://www.google.com/maps?q=${lat},${lng}`;
+                showExtractBadge('success', `✅ تم التقاط الإحداثيات من الخريطة بنجاح: Y = ${lat} ، X = ${lng}`);
+                showToast(`تم التقاط الموقع: Y=${lat}, X=${lng}`, 'success');
+                setTimeout(() => document.getElementById('m-name').focus(), 120);
+            });
+
+            // ضمان تحديث أبعاد الخريطة دائماً
+            window.addEventListener('resize', () => map && map.invalidateSize());
+            if (window.ResizeObserver) {
+                new ResizeObserver(() => map && map.invalidateSize()).observe(document.getElementById('map-wrapper'));
+            }
+        }
+
+        function switchLayer(key) {
+            if (!map || !layers[key]) return;
+            Object.values(layers).forEach(l => map.removeLayer(l));
+            layers[key].addTo(map);
+            document.querySelectorAll('.layer-btn').forEach(btn => {
+                btn.className = 'layer-btn px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-200 transition';
+            });
+            document.getElementById('layer-' + key).className = 'layer-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-navy-900 text-white transition';
+            setTimeout(() => map.invalidateSize(), 150);
+        }
+
+        function fitAllMarkers() {
+            if (!map) return;
+            const valid = buildings.filter(b => isValidLatLng(b.lat, b.lng));
+            if (valid.length === 0) return;
+            const bounds = L.latLngBounds(valid.map(b => [b.lat, b.lng]));
+            map.fitBounds(bounds, { padding: [55, 55], maxZoom: 16 });
+        }
+
+        // ==================== BULLETPROOF COORDINATE PARSER ====================
+        function normalizeDigitsAndPunctuation(raw) {
+            const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+            return String(raw ?? '')
+                .replace(/[\ufeff\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+                .replace(/[٠-٩]/g, d => String(arabicDigits.indexOf(d)))
+                .replace(/،/g, ',')
+                .replace(/؛/g, ';')
+                .replace(/٫/g, '.')
+                .trim();
+        }
+
+        function isShortGoogleMapsUrl(raw) {
+            return /(?:maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(raw);
+        }
+
+        function isValidLatLng(lat, lng) {
+            return typeof lat === 'number' && typeof lng === 'number' &&
+                   !isNaN(lat) && !isNaN(lng) &&
+                   lat >= -90 && lat <= 90 &&
+                   lng >= -180 && lng <= 180;
+        }
+
+        function parseCoordinates(rawInput) {
+            const text = normalizeDigitsAndPunctuation(rawInput);
+            if (!text) return { status: 'empty' };
+
+            if (isShortGoogleMapsUrl(text)) {
+                return {
+                    status: 'short_url',
+                    message: 'هذا رابط مختصر ولا يحتوي على الإحداثيات داخله بسبب حماية المتصفح. افتحي الرابط ثم انسخي الرابط الطويل من شريط العنوان، أو اضغطي كليك يمين على المبنى في جوجل ماب وانسخي الإحداثيات (مثل: 30.1835, 31.1328) والصقيها هنا، أو استخدمي زر الاختيار المباشر من الخريطة.'
+                };
+            }
+
+            let m;
+            // 1) !3dlat!4dlng
+            m = text.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/i);
+            if (m) {
+                const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+                if (isValidLatLng(lat, lng)) return { status: 'ok', lat: round6(lat), lng: round6(lng) };
+            }
+
+            // 2) @lat,lng
+            m = text.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+            if (m) {
+                const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+                if (isValidLatLng(lat, lng)) return { status: 'ok', lat: round6(lat), lng: round6(lng) };
+            }
+
+            // 3) ?q=lat,lng | query=lat,lng | ll=lat,lng
+            m = text.match(/[?&](?:q|query|ll|center)=(-?\d+(?:\.\d+)?)[,%20\s]+(-?\d+(?:\.\d+)?)/i);
+            if (m) {
+                const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+                if (isValidLatLng(lat, lng)) return { status: 'ok', lat: round6(lat), lng: round6(lng) };
+            }
+
+            // 4) إحداثيات عشرية مباشرة مفصولة بفاصلة أو مسافة أو فاصلة منقوطة
+            m = text.match(/(-?\d{1,2}\.\d+)\s*[,;\s]+\s*(-?\d{1,3}\.\d+)/);
+            if (m) {
+                const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+                if (isValidLatLng(lat, lng)) return { status: 'ok', lat: round6(lat), lng: round6(lng) };
+            }
+
+            return {
+                status: 'not_found',
+                message: 'لم يتم العثور على إحداثيات صالحة داخل النص. يرجى لصق إحداثيات مثل: 30.1835, 31.1328 أو رابط جوجل ماب طويل أو الاختيار من الخريطة.'
+            };
+        }
+
+        function round6(n) {
+            return parseFloat(n.toFixed(6));
+        }
+
+        // ==================== PICK MODE ====================
+        function togglePickMode() {
+            if (isPickMode) {
+                disablePickMode();
+            } else {
+                enablePickMode();
+            }
+        }
+
+        function enablePickMode() {
+            if (!map) {
+                showToast('الخريطة غير محملة حالياً. يمكنك إدخال Y و X يدوياً.', 'error');
+                return;
+            }
+            isPickMode = true;
+            document.getElementById('map').classList.add('pick-mode');
+            document.getElementById('pick-banner').classList.remove('hidden');
+            document.getElementById('map-wrapper').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(() => map.invalidateSize(), 200);
+        }
+
+        function disablePickMode() {
+            isPickMode = false;
+            const mapEl = document.getElementById('map');
+            if (mapEl) mapEl.classList.remove('pick-mode');
+            document.getElementById('pick-banner').classList.add('hidden');
+        }
+
+        function startPickFromModal() {
+            closeAddModal();
+            enablePickMode();
+        }
+
+        // ==================== ADD BUILDING MODAL ====================
+        function openAddModal(reset = true) {
+            renderExtraFieldsInModal();
+            hideModalError();
+            if (reset) {
+                document.getElementById('m-name').value = '';
+                document.getElementById('m-status').value = 'جيدة';
+                document.getElementById('m-url').value = '';
+                document.getElementById('m-lat').value = '';
+                document.getElementById('m-lng').value = '';
+                hideExtractBadge();
+            }
+            document.getElementById('add-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('m-name').focus(), 100);
+        }
+
+        function closeAddModal() {
+            document.getElementById('add-modal').classList.add('hidden');
+        }
+
+        function renderExtraFieldsInModal() {
+            const box = document.getElementById('m-extra-fields');
+            box.innerHTML = extraCols.map(col => `
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">${esc(col)}</label>
+                    <input type="text" data-prop-col="${escAttr(col)}" placeholder="أدخل ${escAttr(col)}..."
+                           class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs outline-none focus:border-sky-500 focus:bg-white">
+                </div>
+            `).join('');
+        }
+
+        function handleModalUrlInput(showErrorIfEmpty) {
+            const raw = document.getElementById('m-url').value;
+            const res = parseCoordinates(raw);
+
+            if (res.status === 'empty') {
+                if (showErrorIfEmpty) {
+                    showExtractBadge('warning', 'يرجى لصق رابط جوجل ماب أو الإحداثيات أولاً.');
+                } else {
+                    hideExtractBadge();
+                }
+                return;
+            }
+
+            if (res.status === 'ok') {
+                document.getElementById('m-lat').value = res.lat;
+                document.getElementById('m-lng').value = res.lng;
+                showExtractBadge('success', `✅ تم استخراج الإحداثيات بنجاح: Y = ${res.lat} ، X = ${res.lng}`);
+                hideModalError();
+            } else if (res.status === 'short_url') {
+                showExtractBadge('short', res.message);
+            } else {
+                showExtractBadge('warning', res.message);
+            }
+        }
+
+        function showExtractBadge(type, msg) {
+            const el = document.getElementById('m-extract-badge');
+            const styles = {
+                success: 'bg-emerald-50 border border-emerald-300 text-emerald-800',
+                short:   'bg-red-50 border border-red-300 text-red-800',
+                warning: 'bg-amber-50 border border-amber-300 text-amber-900'
+            };
+            el.className = `text-xs font-bold rounded-xl px-3 py-2 leading-relaxed ${styles[type] || styles.warning}`;
+            el.innerText = msg;
+            el.classList.remove('hidden');
+        }
+
+        function hideExtractBadge() {
+            const el = document.getElementById('m-extract-badge');
+            el.classList.add('hidden');
+            el.innerText = '';
+        }
+
+        function showModalError(msg) {
+            document.getElementById('modal-error-text').innerText = msg;
+            document.getElementById('modal-error').classList.remove('hidden');
+        }
+
+        function hideModalError() {
+            document.getElementById('modal-error').classList.add('hidden');
+        }
+
+        function submitAddBuilding() {
+            hideModalError();
+            const name = normalizeDigitsAndPunctuation(document.getElementById('m-name').value);
+            if (!name) {
+                showModalError('يرجى إدخال اسم المبنى أولاً.');
+                document.getElementById('m-name').focus();
+                return;
+            }
+
+            let url = normalizeDigitsAndPunctuation(document.getElementById('m-url').value);
+            let latRaw = normalizeDigitsAndPunctuation(document.getElementById('m-lat').value);
+            let lngRaw = normalizeDigitsAndPunctuation(document.getElementById('m-lng').value);
+
+            // محاولة استخراج تلقائية إن كانت الخانات فارغة
+            if ((!latRaw || !lngRaw) && url) {
+                const parsed = parseCoordinates(url);
+                if (parsed.status === 'ok') {
+                    latRaw = String(parsed.lat);
+                    lngRaw = String(parsed.lng);
+                } else if (parsed.status === 'short_url') {
+                    showModalError(parsed.message);
+                    return;
+                }
+            }
+
+            const lat = parseFloat(latRaw);
+            const lng = parseFloat(lngRaw);
+
+            if (!isValidLatLng(lat, lng)) {
+                showModalError('الإحداثيات غير صالحة أو مفقودة! يجب أن يكون Y (Latitude) بين -90 و 90، و X (Longitude) بين -180 و 180. يمكنك الضغط على الخريطة لالتقاطهما.');
+                return;
+            }
+
+            const finalLat = round6(lat);
+            const finalLng = round6(lng);
+            if (!url || isShortGoogleMapsUrl(url)) {
+                url = `https://www.google.com/maps?q=${finalLat},${finalLng}`;
+            }
+
+            const props = {};
+            document.querySelectorAll('#m-extra-fields input[data-prop-col]').forEach(inp => {
+                props[inp.getAttribute('data-prop-col')] = normalizeDigitsAndPunctuation(inp.value);
+            });
+
+            const building = {
+                id: 'b-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                name,
+                lat: finalLat,
+                lng: finalLng,
+                status: document.getElementById('m-status').value,
+                url,
+                props
+            };
+
+            buildings.push(building);
+            saveToStorage();
+            closeAddModal();
+            renderAll();
+
+            if (map) {
+                map.setView([finalLat, finalLng], 16);
+                setTimeout(() => {
+                    map.invalidateSize();
+                    const mk = markerMap[building.id];
+                    if (mk) mk.openPopup();
+                }, 250);
+            }
+
+            showToast(`تمت إضافة "${name}" بنجاح (Y: ${finalLat} , X: ${finalLng})`, 'success');
+        }
+
+        // ==================== RENDERING ====================
+        function renderAll() {
+            renderKPIs();
+            renderMarkers();
+            renderTable();
+        }
+
+        function renderKPIs() {
+            document.getElementById('kpi-total').innerText = buildings.length;
+            document.getElementById('kpi-urgent').innerText = buildings.filter(b => b.status === 'عاجلة').length;
+            document.getElementById('kpi-medium').innerText = buildings.filter(b => b.status === 'متوسطة').length;
+            document.getElementById('kpi-good').innerText = buildings.filter(b => b.status === 'جيدة').length;
+            document.getElementById('kpi-inspect').innerText = buildings.filter(b => b.status === 'معاينة انشائية').length;
+        }
+
+        function buildPinSvg(shape, color, size) {
+            const sw = 1.8;
+            switch (shape) {
+                case 'circle':
+                    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="${color}" stroke="#fff" stroke-width="${sw}"/><circle cx="16" cy="16" r="4" fill="#fff"/></svg>`;
+                case 'square':
+                    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32"><rect x="4" y="4" width="24" height="24" rx="5" fill="${color}" stroke="#fff" stroke-width="${sw}"/><rect x="12" y="12" width="8" height="8" rx="1.5" fill="#fff"/></svg>`;
+                case 'diamond':
+                    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32"><polygon points="16,2 30,16 16,30 2,16" fill="${color}" stroke="#fff" stroke-width="${sw}"/><circle cx="16" cy="16" r="3.5" fill="#fff"/></svg>`;
+                case 'pin':
+                default:
+                    return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" style="filter:drop-shadow(0 3px 4px rgba(0,0,0,0.45));"><path d="M16 2C9.4 2 4 7.4 4 14c0 8.5 12 16 12 16s12-7.5 12-16c0-6.6-5.4-12-12-12z" fill="${color}" stroke="#fff" stroke-width="${sw}"/><circle cx="16" cy="13.5" r="4.5" fill="#fff"/></svg>`;
+            }
+        }
+
+        function buildPopupHtml(b) {
+            const meta = STATUS_META[b.status] || STATUS_META['جيدة'];
+            const extraRows = extraCols
+                .filter(c => b.props && b.props[c])
+                .map(c => `<tr class="border-b border-slate-100"><td class="py-1 px-2 bg-slate-50 font-bold text-slate-600 text-[11px]">${esc(c)}</td><td class="py-1 px-2 text-slate-800 text-[11px]">${esc(b.props[c])}</td></tr>`)
+                .join('');
+
+            return `
+                <div class="bg-white">
+                    <div class="p-3 text-white" style="background:linear-gradient(135deg, ${meta.color}, #0f213d)">
+                        <div class="font-extrabold text-sm pl-5">${esc(b.name)}</div>
+                        <span class="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/25">${esc(b.status)}</span>
+                    </div>
+                    <div class="p-3 space-y-2">
+                        <div class="grid grid-cols-2 text-center bg-slate-50 border border-slate-200 rounded-lg p-1.5" dir="ltr">
+                            <div><div class="text-[9px] text-slate-400">Y (Lat)</div><div class="text-[11px] font-bold font-mono">${b.lat.toFixed(6)}</div></div>
+                            <div class="border-l border-slate-200"><div class="text-[9px] text-slate-400">X (Lng)</div><div class="text-[11px] font-bold font-mono">${b.lng.toFixed(6)}</div></div>
+                        </div>
+                        ${extraRows ? `<table class="w-full border border-slate-200 rounded-lg overflow-hidden"><tbody>${extraRows}</tbody></table>` : ''}
+                        <a href="https://www.google.com/maps?q=${b.lat},${b.lng}" target="_blank" class="block text-center py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold no-underline">
+                            <i class="fa-solid fa-diamond-turn-right ml-1"></i> فتح في جوجل ماب
+                        </a>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderMarkers() {
+            if (!markersLayer) return;
+            markersLayer.clearLayers();
+            markerMap = {};
+
+            buildings.forEach(b => {
+                if (!isValidLatLng(b.lat, b.lng)) return;
+                const meta = STATUS_META[b.status] || STATUS_META['جيدة'];
+                const visClass = styleCfg.labelVis === 'hover' ? 'hover-only' : '';
+
+                const icon = L.divIcon({
+                    className: '',
+                    html: `
+                        <div class="custom-gis-marker ${visClass}">
+                            <div class="pin-label" style="font-size:${styleCfg.labelSize}px; font-weight:700;">
+                                ${esc(b.name)}
+                            </div>
+                            <div>${buildPinSvg(styleCfg.pinShape, meta.color, styleCfg.pinSize)}</div>
+                        </div>
+                    `,
+                    iconSize: [140, styleCfg.pinSize + 28],
+                    iconAnchor: [70, styleCfg.pinSize + 26]
+                });
+
+                const marker = L.marker([b.lat, b.lng], { icon, draggable: true });
+                marker.bindPopup(buildPopupHtml(b));
+
+                // تحديث X و Y تلقائياً عند السحب والإفلات
+                marker.on('dragend', function (e) {
+                    const p = e.target.getLatLng();
+                    b.lat = round6(p.lat);
+                    b.lng = round6(p.lng);
+                    b.url = `https://www.google.com/maps?q=${b.lat},${b.lng}`;
+                    saveToStorage();
+                    marker.setPopupContent(buildPopupHtml(b));
+                    renderTable();
+                    showToast(`تم تحديث موقع "${b.name}": Y=${b.lat}, X=${b.lng}`, 'success');
+                });
+
+                markersLayer.addLayer(marker);
+                markerMap[b.id] = marker;
+            });
+        }
+
+        function applyMapStyles() {
+            styleCfg.pinShape = document.getElementById('pin-shape').value;
+            styleCfg.pinSize = parseInt(document.getElementById('pin-size').value, 10);
+            document.getElementById('pin-size-val').innerText = styleCfg.pinSize;
+            styleCfg.labelSize = parseInt(document.getElementById('label-size').value, 10);
+            document.getElementById('label-size-val').innerText = styleCfg.labelSize;
+            styleCfg.labelVis = document.getElementById('label-vis').value;
+            renderMarkers();
+        }
+
+        function renderTable() {
+            const thead = document.getElementById('table-head');
+            const tbody = document.getElementById('table-body');
+
+            thead.innerHTML = `
+                <tr>
+                    <th class="text-center w-10">#</th>
+                    <th class="min-w-[180px]">اسم المبنى</th>
+                    <th class="min-w-[115px]">Y (Latitude)</th>
+                    <th class="min-w-[115px]">X (Longitude)</th>
+                    <th class="min-w-[140px]">الحالة الفنية</th>
+                    <th class="min-w-[190px]">رابط جوجل ماب</th>
+                    ${extraCols.map(c => `<th class="min-w-[130px]">${esc(c)}</th>`).join('')}
+                    <th class="text-center no-print min-w-[160px]">إجراءات</th>
+                </tr>
+            `;
+
+            if (buildings.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="${7 + extraCols.length}" class="text-center py-8 text-slate-400 font-bold text-xs">
+                            لا توجد مبانٍ مسجلة — اضغط "+ إضافة مبنى جديد" أو "📍 اضغط على الخريطة لإضافة مبنى"
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = buildings.map((b, i) => {
+                const meta = STATUS_META[b.status] || STATUS_META['جيدة'];
+                return `
+                    <tr>
+                        <td class="text-center font-bold text-slate-500">${i + 1}</td>
+                        <td>
+                            <input type="text" class="cell-input font-bold text-navy-900" value="${escAttr(b.name)}"
+                                   onchange="updateBuildingField('${b.id}','name',this.value)">
+                        </td>
+                        <td dir="ltr">
+                            <input type="text" class="cell-input font-mono text-[11px]" value="${b.lat}"
+                                   onchange="updateBuildingCoord('${b.id}','lat',this.value)">
+                        </td>
+                        <td dir="ltr">
+                            <input type="text" class="cell-input font-mono text-[11px]" value="${b.lng}"
+                                   onchange="updateBuildingCoord('${b.id}','lng',this.value)">
+                        </td>
+                        <td>
+                            <select class="px-2 py-1 rounded-lg border text-xs font-bold outline-none cursor-pointer ${meta.bg} ${meta.text} ${meta.border}"
+                                    onchange="updateBuildingField('${b.id}','status',this.value)">
+                                ${STATUS_LIST.map(st => `<option value="${st}" ${b.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                            </select>
+                        </td>
+                        <td dir="ltr">
+                            <a href="${escAttr(b.url || `https://www.google.com/maps?q=${b.lat},${b.lng}`)}" target="_blank"
+                               class="text-sky-600 hover:underline text-[11px] font-mono truncate block max-w-[180px]">
+                                ${esc(b.url || `maps?q=${b.lat},${b.lng}`)}
+                            </a>
+                        </td>
+                        ${extraCols.map(c => `
+                            <td>
+                                <input type="text" class="cell-input text-xs" value="${escAttr((b.props || {})[c] || '')}"
+                                       onchange="updateBuildingProp('${b.id}','${escAttr(c)}',this.value)">
+                            </td>
+                        `).join('')}
+                        <td class="no-print">
+                            <div class="flex items-center justify-center gap-1">
+                                <button type="button" onclick="focusBuilding('${b.id}')" title="عرض على الخريطة"
+                                        class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-bold">
+                                    عرض
+                                </button>
+                                <button type="button" onclick="copyCoords(${b.lat}, ${b.lng})" title="نسخ الإحداثيات"
+                                        class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">
+                                    نسخ
+                                </button>
+                                <button type="button" onclick="deleteBuilding('${b.id}')" title="حذف"
+                                        class="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-[11px] font-bold">
+                                    حذف
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function updateBuildingField(id, field, val) {
+            const b = buildings.find(x => x.id === id);
+            if (!b) return;
+            b[field] = val;
+            saveToStorage();
+            renderAll();
+        }
+
+        function updateBuildingCoord(id, field, val) {
+            const b = buildings.find(x => x.id === id);
+            if (!b) return;
+            const num = parseFloat(normalizeDigitsAndPunctuation(val));
+            if (isNaN(num)) {
+                showToast('قيمة الإحداثي غير صالحة!', 'error');
+                renderTable();
+                return;
+            }
+            const nextLat = field === 'lat' ? num : b.lat;
+            const nextLng = field === 'lng' ? num : b.lng;
+            if (!isValidLatLng(nextLat, nextLng)) {
+                showToast('الإحداثيات خارج النطاق المسموح!', 'error');
+                renderTable();
+                return;
+            }
+            b[field] = round6(num);
+            b.url = `https://www.google.com/maps?q=${b.lat},${b.lng}`;
+            saveToStorage();
+            renderMarkers();
+        }
+
+        function updateBuildingProp(id, col, val) {
+            const b = buildings.find(x => x.id === id);
+            if (!b) return;
+            if (!b.props) b.props = {};
+            b.props[col] = val;
+            saveToStorage();
+            renderMarkers();
+        }
+
+        function focusBuilding(id) {
+            const b = buildings.find(x => x.id === id);
+            if (!b || !map) return;
+            document.getElementById('map-wrapper').scrollIntoView({ behavior: 'smooth', block: 'center' });
+            map.setView([b.lat, b.lng], 16);
+            setTimeout(() => {
+                map.invalidateSize();
+                const mk = markerMap[b.id];
+                if (mk) mk.openPopup();
+            }, 300);
+        }
+
+        function copyCoords(lat, lng) {
+            const txt = `${lat}, ${lng}`;
+            const ta = document.createElement('textarea');
+            ta.value = txt;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast(`تم نسخ الإحداثيات: ${txt}`, 'success');
+        }
+
+        function deleteBuilding(id) {
+            buildings = buildings.filter(b => b.id !== id);
+            saveToStorage();
+            renderAll();
+            showToast('تم حذف المبنى', 'info');
+        }
+
+        function addCustomColumn() {
+            const colName = prompt('أدخل اسم عمود الخاصية الجديد (مثال: الجهة التابعة):');
+            if (!colName) return;
+            const clean = normalizeDigitsAndPunctuation(colName);
+            if (clean && !extraCols.includes(clean)) {
+                extraCols.push(clean);
+                saveToStorage();
+                renderTable();
+                showToast(`تمت إضافة عمود "${clean}"`, 'success');
+            }
+        }
+
+        // ==================== PASTE & CSV IMPORT (PURE JS) ====================
+        function openPasteModal() {
+            document.getElementById('paste-modal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('paste-text').focus(), 100);
+        }
+        function closePasteModal() {
+            document.getElementById('paste-modal').classList.add('hidden');
+        }
+        function applyPastedRows() {
+            const text = document.getElementById('paste-text').value;
+            importDelimitedText(text);
+            closePasteModal();
+            document.getElementById('paste-text').value = '';
+        }
+
+        function handleCsvFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            event.target.value = '';
+            const reader = new FileReader();
+            reader.onload = e => {
+                const bytes = new Uint8Array(e.target.result);
+                let text = new TextDecoder('utf-8').decode(bytes);
+                if (text.includes('\uFFFD')) {
+                    text = new TextDecoder('windows-1256').decode(bytes);
+                }
+                importDelimitedText(text);
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function importDelimitedText(rawText) {
+            const clean = String(rawText || '').replace(/^\ufeff/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+            const lines = clean.split('\n').filter(l => l.trim().length > 0);
+            if (lines.length === 0) {
+                showToast('لا توجد بيانات للاستيراد.', 'error');
+                return;
+            }
+
+            const first = lines[0];
+            const tabs = (first.match(/\t/g) || []).length;
+            const semis = (first.match(/;/g) || []).length;
+            const commas = (first.match(/,/g) || []).length;
+            const delim = tabs >= semis && tabs >= commas && tabs > 0 ? '\t' : (semis > commas ? ';' : ',');
+
+            const splitLine = line => {
+                const out = [];
+                let cur = '', inQ = false;
+                for (let i = 0; i < line.length; i++) {
+                    const ch = line[i];
+                    if (ch === '"') {
+                        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+                        else inQ = !inQ;
+                    } else if (ch === delim && !inQ) {
+                        out.push(normalizeDigitsAndPunctuation(cur));
+                        cur = '';
+                    } else cur += ch;
+                }
+                out.push(normalizeDigitsAndPunctuation(cur));
+                return out;
+            };
+
+            const headers = splitLine(lines[0]);
+            const nameIdx = headers.findIndex(h => /اسم|مبنى|مبني|name/i.test(h));
+            const urlIdx = headers.findIndex(h => /رابط|جوجل|موقع|خريط|url|link|coord/i.test(h));
+            const latIdx = headers.findIndex(h => /^y$|lat|عرض/i.test(h));
+            const lngIdx = headers.findIndex(h => /^x$|lng|lon|طول/i.test(h));
+            const statusIdx = headers.findIndex(h => /حال|فني|status/i.test(h));
+
+            let added = 0;
+            for (let r = 1; r < lines.length; r++) {
+                const cols = splitLine(lines[r]);
+                const name = (nameIdx >= 0 ? cols[nameIdx] : cols[0]) || '';
+                if (!name) continue;
+
+                let lat = NaN, lng = NaN;
+                const url = urlIdx >= 0 ? (cols[urlIdx] || '') : '';
+                const parsed = parseCoordinates(url);
+                if (parsed.status === 'ok') {
+                    lat = parsed.lat;
+                    lng = parsed.lng;
+                } else if (latIdx >= 0 && lngIdx >= 0) {
+                    lat = parseFloat(cols[latIdx]);
+                    lng = parseFloat(cols[lngIdx]);
+                }
+
+                if (!isValidLatLng(lat, lng)) continue;
+
+                const statusRaw = statusIdx >= 0 ? (cols[statusIdx] || '') : '';
+                let status = 'جيدة';
+                if (/عاجل/.test(statusRaw)) status = 'عاجلة';
+                else if (/متوسط/.test(statusRaw)) status = 'متوسطة';
+                else if (/معاين|انشائ|إنشائ/.test(statusRaw)) status = 'معاينة انشائية';
+
+                buildings.push({
+                    id: 'imp-' + Date.now() + '-' + r,
+                    name,
+                    lat: round6(lat),
+                    lng: round6(lng),
+                    status,
+                    url: `https://www.google.com/maps?q=${round6(lat)},${round6(lng)}`,
+                    props: {}
+                });
+                added++;
+            }
+
+            if (added > 0) {
+                saveToStorage();
+                renderAll();
+                fitAllMarkers();
+                showToast(`تم استيراد ${added} مبنى بنجاح!`, 'success');
+            } else {
+                showToast('لم يتم العثور على صفوف تحتوي على إحداثيات صالحة.', 'error');
+            }
+        }
+
+        // ==================== EXPORT ARABIC CSV (UTF-8 BOM) ====================
+        function exportArabicCsv() {
+            if (buildings.length === 0) {
+                showToast('الجدول فارغ، لا توجد بيانات للتصدير!', 'error');
+                return;
+            }
+            const headers = ['اسم المبنى', 'Y (Latitude)', 'X (Longitude)', 'الحالة الفنية', 'رابط جوجل ماب', ...extraCols];
+            const escCsv = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+            const csvRows = [
+                headers.map(escCsv).join(','),
+                ...buildings.map(b => [
+                    b.name,
+                    b.lat,
+                    b.lng,
+                    b.status,
+                    `https://www.google.com/maps?q=${b.lat},${b.lng}`,
+                    ...extraCols.map(c => (b.props || {})[c] || '')
+                ].map(escCsv).join(','))
+            ];
+
+            const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `خرائط_المباني_XY_${new Date().toISOString().slice(0, 10)}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('تم تصدير ملف Excel (CSV عربي بـ UTF-8 BOM) بنجاح!', 'success');
+        }
+
+        function printMap() {
+            if (map) map.invalidateSize();
+            setTimeout(() => window.print(), 250);
+        }
+
+        // ==================== HELPERS ====================
+        function showToast(msg, type = 'info') {
+            const c = document.getElementById('toast-container');
+            const bg = {
+                success: 'bg-emerald-600',
+                error:   'bg-red-600',
+                warning: 'bg-amber-600',
+                info:    'bg-navy-900'
+            }[type] || 'bg-navy-900';
+
+            const el = document.createElement('div');
+            el.className = `${bg} text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-bold flex items-center gap-2 transition-all duration-300`;
+            el.innerHTML = `<i class="fa-solid fa-circle-check"></i><span>${esc(msg)}</span>`;
+            c.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 3500);
+        }
+
+        function esc(s) {
+            return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        function escAttr(s) {
+            return String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+    </script>
+</body>
+</html>
